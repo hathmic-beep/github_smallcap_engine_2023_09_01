@@ -14,6 +14,22 @@ TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+import tempfile
+
+def _atomic_write_json(filepath: str, payload: dict) -> None:
+    parent = os.path.dirname(os.path.abspath(filepath)) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=".tmp_", suffix=".json")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+        os.replace(tmp_path, filepath)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+
 MARKET_OPEN_IST = dtime(9, 15)
 MARKET_CLOSE_IST = dtime(15, 35)
 
@@ -83,8 +99,7 @@ def main() -> None:
         raise RuntimeError("UPSTOX_ACCESS_TOKEN environment variable is missing.")
 
     if not os.path.exists(LEDGER_FILE):
-        print(f"[Intraday] {LEDGER_FILE} not found yet; run EOD engine first.")
-        return
+        raise FileNotFoundError(f"{LEDGER_FILE} not found in working directory.")
 
     with open(LEDGER_FILE, "r", encoding="utf-8") as f:
         ledger = json.load(f)
@@ -145,8 +160,7 @@ def main() -> None:
             })
 
     if ledger_modified:
-        with open(LEDGER_FILE, "w", encoding="utf-8") as f:
-            json.dump(ledger, f, indent=2)
+        _atomic_write_json(LEDGER_FILE, ledger)
 
     live_nav = round(cash + invested, 2)
 
@@ -175,8 +189,7 @@ def main() -> None:
         "nav_points": nav_points[-300:],
     }
 
-    with open(INTRADAY_FILE, "w", encoding="utf-8") as f:
-        json.dump(payload, f, indent=2)
+    _atomic_write_json(INTRADAY_FILE, payload)
 
     if stop_alerts:
         lines = [
