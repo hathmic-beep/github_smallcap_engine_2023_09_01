@@ -44,15 +44,9 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python update_intraday_quotes.py
 
-      - name: Commit and push intraday snapshot
+      - name: Check ledger exists before intraday run
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add upstox_intraday_live.json upstox_paper_ledger.json
-          if ! git diff --staged --quiet; then
-            git commit -m "chore: update intraday live quotes"
-            git pull --rebase origin main
-            git push origin main
-          else
-            echo "No intraday changes to commit."
+          if [ ! -f upstox_paper_ledger.json ]; then
+            echo "upstox_paper_ledger.json not found yet. Run the EOD Smallcap Engine workflow first."
+            exit 0
           fi
