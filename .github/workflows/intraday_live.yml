@@ -2,6 +2,7 @@ name: Update Intraday Live Quotes
 
 on:
   schedule:
+    # Every 15 mins during NSE market hours (09:15 - 15:30 IST => 03:45 - 10:00 UTC) Mon-Fri
     - cron: '*/15 4-9 * * 1-5'
     - cron: '15,30,45 3 * * 1-5'
     - cron: '0,15 10 * * 1-5'
@@ -36,6 +37,13 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Check ledger exists before intraday run
+        run: |
+          if [ ! -f upstox_paper_ledger.json ]; then
+            echo "upstox_paper_ledger.json not found yet. Run the EOD Smallcap Engine workflow first."
+            exit 0
+          fi
+
       - name: Fetch Intraday LTP Snapshot
         env:
           UPSTOX_ACCESS_TOKEN: ${{ github.event.inputs.upstox_access_token || secrets.UPSTOX_ACCESS_TOKEN }}
@@ -44,9 +52,15 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python update_intraday_quotes.py
 
-      - name: Check ledger exists before intraday run
+      - name: Commit and push intraday snapshot
         run: |
-          if [ ! -f upstox_paper_ledger.json ]; then
-            echo "upstox_paper_ledger.json not found yet. Run the EOD Smallcap Engine workflow first."
-            exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add upstox_intraday_live.json upstox_paper_ledger.json
+          if ! git diff --staged --quiet; then
+            git commit -m "chore: update intraday live quotes"
+            git pull --rebase origin main
+            git push origin main
+          else
+            echo "No intraday changes to commit."
           fi
