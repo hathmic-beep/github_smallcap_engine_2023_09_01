@@ -16449,5 +16449,6 @@
   "cumulative_charges": 1462798.42,
   "cumulative_liquid_yield": 2447703.25,
   "circuit_holds": 1,
-  "last_run_date": "2026-12-14"
+  "last_run_date": "2026-12-14",
+  "rebalance_log": []
 }
