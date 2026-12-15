@@ -1,7 +1,6 @@
 import gzip
 import io
 import json
-import math
 import os
 import time
 import warnings
@@ -42,14 +41,14 @@ DEFAULT_TRAIL_STOP = 0.25
 LIQUID_CASH_ANNUAL_YIELD = float(os.getenv("LIQUID_CASH_ANNUAL_YIELD", "0.06"))
 
 # Indian Equity Delivery Charges (Upstox / NSE)
-STT_RATE = 0.0010           # 0.10% on buy & sell
-STAMP_DUTY_BUY = 0.00015    # 0.015% on buy only
+STT_RATE = 0.0010              # 0.10% on buy & sell
+STAMP_DUTY_BUY = 0.00015       # 0.015% on buy only
 EXCHANGE_TXN_RATE = 0.0000297  # NSE cash equity ~0.00297%
 SEBI_TURNOVER_RATE = 0.000001  # ₹10 per crore (0.0001%)
-GST_RATE = 0.18             # 18% GST on exchange + SEBI fees (zero brokerage delivery)
+GST_RATE = 0.18                # 18% GST on exchange + SEBI fees (zero brokerage delivery)
 DP_CHARGE_SELL = 15.34 * 1.18  # ₹15.34 + 18% GST per scrip sold
-SLIPPAGE_RATE = 0.0015      # 15 bps estimated impact/slippage per leg
-LIMIT_BUFFER_PCT = 0.005    # 0.5% marketable limit protection
+SLIPPAGE_RATE = 0.0015         # 15 bps estimated impact/slippage per leg
+LIMIT_BUFFER_PCT = 0.005       # 0.5% marketable limit protection
 
 UPSTOX_ACCESS_TOKEN = os.getenv("UPSTOX_ACCESS_TOKEN", "").strip()
 USE_SANDBOX = os.getenv("UPSTOX_SANDBOX", "true").lower() == "true"
@@ -102,35 +101,73 @@ def send_telegram_alert(message: str) -> None:
         print(f"[Telegram] Warning: failed to send alert: {exc}")
 
 
+def _resolve_symbols_from_isin_master(isins: list[str]) -> dict[str, str]:
+    """Maps ISIN codes to NSE trading symbols using Upstox NSE instrument master."""
+    if not isins:
+        return {}
+    try:
+        resp = requests.get(NSE_INSTRUMENTS_URL, timeout=30)
+        resp.raise_for_status()
+        with gzip.GzipFile(fileobj=io.BytesIO(resp.content)) as gz:
+            idf = pd.read_csv(gz, low_memory=False)
+        cols_lower = {c.lower().strip(): c for c in idf.columns}
+        isin_col = cols_lower.get("isin")
+        sym_col = cols_lower.get("tradingsymbol") or cols_lower.get("trading_symbol") or cols_lower.get("symbol")
+        if not isin_col or not sym_col:
+            return {}
+        clean = idf[[isin_col, sym_col]].dropna().copy()
+        clean[isin_col] = clean[isin_col].astype(str).str.strip().str.upper()
+        clean[sym_col] = clean[sym_col].astype(str).str.strip().str.upper()
+        return clean.drop_duplicates(subset=[isin_col]).set_index(isin_col)[sym_col].to_dict()
+    except Exception as exc:
+        print(f"[Universe] Warning resolving ISINs: {exc}")
+        return {}
+
+
 def load_smallcap_universe() -> tuple[list[str], dict[str, str]]:
-    """Loads Nifty Smallcap 250 symbols and optional Industry/Sector mapping."""
+    """Loads Nifty Smallcap 250 symbols (or resolves via ISIN) and sector map."""
     df = None
+    source_name = LOCAL_UNIVERSE_CSV
     if os.path.exists(LOCAL_UNIVERSE_CSV):
-        df = pd.read_csv(LOCAL_UNIVERSE_CSV)
-        source_name = LOCAL_UNIVERSE_CSV
-    else:
+        df = pd.read_csv(LOCAL_UNIVERSE_CSV, encoding="utf-8-sig")
+        cols_check = {c.lower().strip() for c in df.columns}
+        if "symbol" not in cols_check and "isin" not in cols_check:
+            print(f"[Universe] {LOCAL_UNIVERSE_CSV} lacks Symbol/ISIN columns ({list(df.columns)}); fetching NSE archive.")
+            df = None
+
+    if df is None:
         url = "https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap250list.csv"
         headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.niftyindices.com/"}
         resp = requests.get(url, headers=headers, timeout=15)
         resp.raise_for_status()
-        df = pd.read_csv(io.StringIO(resp.text))
+        df = pd.read_csv(io.StringIO(resp.text), encoding="utf-8-sig")
         source_name = "NSE archive"
 
     cols_lower = {c.lower().strip(): c for c in df.columns}
-    sym_col = cols_lower.get("symbol")
-    if not sym_col:
-        raise KeyError(f"Missing Symbol column in universe CSV. Columns: {list(df.columns)}")
+    sym_col = cols_lower.get("symbol") or cols_lower.get("tradingsymbol") or cols_lower.get("trading_symbol")
+    isin_col = cols_lower.get("isin")
+    ind_col = cols_lower.get("industry") or cols_lower.get("sector") or cols_lower.get("rating / industry")
 
-    ind_col = cols_lower.get("industry") or cols_lower.get("sector")
-    df[sym_col] = df[sym_col].astype(str).str.strip().str.upper()
-    df = df[df[sym_col].str.len() > 0].drop_duplicates(subset=[sym_col])
+    if not sym_col and not isin_col:
+        raise KeyError(f"Missing Symbol or ISIN column in universe CSV. Columns: {list(df.columns)}")
 
-    symbols = df[sym_col].tolist()
+    if sym_col:
+        df["_sym"] = df[sym_col].astype(str).str.strip().str.upper()
+    else:
+        isin_list = df[isin_col].dropna().astype(str).str.strip().str.upper().tolist()
+        isin_to_sym = _resolve_symbols_from_isin_master(isin_list)
+        df["_sym"] = df[isin_col].astype(str).str.strip().str.upper().map(isin_to_sym).fillna("")
+
+    df = df[df["_sym"].str.len() > 0 & (df["_sym"] != "NAN")].drop_duplicates(subset=["_sym"])
+    symbols = df["_sym"].tolist()
+    if not symbols:
+        raise ValueError(f"No valid trading symbols found in universe source ({source_name}).")
+
     sector_map: dict[str, str] = {}
     if ind_col:
         for _, r in df.iterrows():
             sec = str(r[ind_col]).strip()
-            sector_map[r[sym_col]] = sec if sec and sec.lower() != "nan" else "Diversified"
+            sector_map[r["_sym"]] = sec if sec and sec.lower() != "nan" else "Diversified"
     else:
         sector_map = {s: "Diversified" for s in symbols}
 
@@ -424,7 +461,6 @@ def run_upstox_paper_step(
     day_series = pd.Series(trading_days, index=trading_days)
     month_ends = set(day_series.groupby(day_series.index.to_period("M")).last().values)
 
-    # Identify mid-month checkpoint (first trading day on or after the 15th of each month)
     mid_month_days = set()
     for _, grp in day_series.groupby(day_series.index.to_period("M")):
         after_15 = [d for d in grp.values if pd.Timestamp(d).day >= 15]
@@ -458,7 +494,6 @@ def run_upstox_paper_step(
         is_rebalance_day = dt in month_ends
         is_midmonth_day = (dt in mid_month_days) and not is_rebalance_day
 
-        # Accrue idle cash liquid yield between trading days
         if prev_dt is not None and LIQUID_CASH_ANNUAL_YIELD > 0 and cash > 0:
             cal_days = max(1, (dt - prev_dt).days)
             daily_yield = cash * LIQUID_CASH_ANNUAL_YIELD * (cal_days / 365.25)
@@ -466,7 +501,6 @@ def run_upstox_paper_step(
             total_liquid_yield += daily_yield
         prev_dt = dt
 
-        # Compute universe breadth (% above 200-DMA)
         above_200 = 0
         eligible_200 = 0
         for df in enriched.values():
@@ -488,7 +522,6 @@ def run_upstox_paper_step(
             px = float(row["Close"])
             prev_px = float(pos.get("last_px", px))
 
-            # Corporate action / split guard (>42% overnight gap without exit)
             if prev_px > 0 and (px / prev_px) < 0.58:
                 split_ratio = round(prev_px / px)
                 if split_ratio >= 2:
@@ -594,7 +627,6 @@ def run_upstox_paper_step(
                 sdf["rank_pct"] = sdf["alpha_score"].rank(pct=True)
                 rank_lookup = sdf.set_index("sym").to_dict("index")
 
-                # Month-end weak-rank + <100DMA exits (only on full month-end rebalance)
                 if is_rebalance_day:
                     for sym in list(book.keys()):
                         pos = book[sym]
@@ -652,7 +684,6 @@ def run_upstox_paper_step(
                                 f"🟠 <b>REBALANCE SELL {sym}</b> ({dt_str}) @ ₹{px:,.2f} | Net P&L: ₹{net_pnl:,.0f} ({(mult-1)*100:+.1f}%)"
                             )
 
-                # Graduated breadth exposure scaling
                 if breadth < BREADTH_FLOOR_LOW:
                     exposure_scale = 0.0
                 elif breadth < BREADTH_FLOOR_HIGH:
@@ -660,19 +691,16 @@ def run_upstox_paper_step(
                 else:
                     exposure_scale = 1.0
 
-                # Mid-month only deploys when breadth is strong (>= 55%)
                 if is_midmonth_day and exposure_scale < 1.0:
                     exposure_scale = 0.0
 
                 slots_free = MAX_HOLDINGS - len(book)
                 if slots_free > 0 and exposure_scale > 0.0:
-                    # Active sector counts
                     sector_counts: dict[str, int] = {}
                     for s_held, p_held in book.items():
                         sec = p_held.get("sector", sector_map.get(s_held, "Diversified"))
                         sector_counts[sec] = sector_counts.get(sec, 0) + 1
 
-                    # Filter out held stocks and stocks still in post-stop cooldown
                     eligible_entries = sdf[
                         (~sdf["sym"].isin(book.keys()))
                         & (sdf["rank_pct"] >= 0.85)
@@ -797,7 +825,6 @@ def run_upstox_paper_step(
     ledger["cumulative_liquid_yield"] = round(total_liquid_yield, 2)
     ledger["circuit_holds"] = circuit_holds
 
-    # Only send Telegram summary for live incremental runs (not multi-year initial backtest)
     if alerts_to_send and len(pending_days) <= 5:
         summary = f"📊 <b>Smallcap Engine ({ledger['last_run_date']})</b>\n" + "\n".join(alerts_to_send[:15])
         send_telegram_alert(summary)
