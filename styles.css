@@ -1,0 +1,150 @@
+:root {
+  --bg: #0f172a;
+  --panel: #1e293b;
+  --panel-2: #0b1220;
+  --border: #334155;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #2563eb;
+  --green: #22c55e;
+  --red: #ef4444;
+  --amber: #f59e0b;
+  --cyan: #38bdf8;
+}
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  margin: 0;
+  padding: 1.5rem;
+}
+.wrap { max-width: 1320px; margin: 0 auto; }
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+h1 { margin: 0; font-size: 1.35rem; }
+.sub { color: var(--muted); font-size: 0.88rem; margin-top: 0.25rem; }
+.controls { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+input, select, button, a.btn {
+  padding: 0.52rem 0.78rem;
+  border-radius: 8px;
+  border: 1px solid #475569;
+  background: var(--panel-2);
+  color: var(--text);
+  font-size: 0.84rem;
+  text-decoration: none;
+}
+button, a.btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+button:hover, a.btn.primary:hover { background: #1d4ed8; }
+button.secondary { background: #334155; border-color: #475569; }
+button.secondary:hover { background: #475569; }
+button.danger {
+  background: rgba(239, 68, 68, 0.2);
+  border-color: var(--red);
+  color: #fca5a5;
+}
+.live-bar {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+}
+.live-status { display: flex; align-items: center; gap: 0.55rem; font-size: 0.85rem; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: #64748b; display: inline-block; }
+.dot.live { background: var(--green); box-shadow: 0 0 8px var(--green); }
+.dot.warn { background: var(--amber); }
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(185px, 1fr));
+  gap: 0.85rem;
+  margin-bottom: 1.25rem;
+}
+.kpi {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 0.9rem 1rem;
+}
+.kpi .label { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+.kpi .val { font-size: 1.15rem; font-weight: 700; margin-top: 0.25rem; }
+.kpi .hint { font-size: 0.75rem; color: var(--muted); margin-top: 0.2rem; }
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 1.15rem;
+  margin-bottom: 1.25rem;
+}
+.charts-grid .card { margin-bottom: 0; }
+.card-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.85rem;
+}
+.card h2 { margin: 0; font-size: 1.02rem; }
+.chart-box { position: relative; height: 260px; width: 100%; }
+.date-picker-wrap { display: flex; align-items: center; gap: 0.5rem; font-size: 0.84rem; color: var(--muted); }
+.activity-list { display: grid; gap: 0.55rem; }
+.act-item {
+  background: var(--panel-2);
+  border: 1px solid #263449;
+  border-radius: 8px;
+  padding: 0.7rem 0.85rem;
+  font-size: 0.86rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.badge {
+  display: inline-block;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+.buy { background: rgba(34, 197, 94, 0.16); color: var(--green); }
+.sell { background: rgba(239, 68, 68, 0.16); color: var(--red); }
+.info { background: rgba(245, 158, 11, 0.16); color: var(--amber); }
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+th, td {
+  text-align: left;
+  padding: 0.52rem 0.62rem;
+  border-bottom: 1px solid #2b3a50;
+  white-space: nowrap;
+}
+th { color: var(--muted); font-weight: 600; background: var(--panel-2); }
+.pos { color: var(--green); font-weight: 600; }
+.neg { color: var(--red); font-weight: 600; }
+.warn-txt { color: var(--amber); font-weight: 600; }
+.muted { color: var(--muted); }
+@media (max-width: 600px) {
+  .charts-grid { grid-template-columns: 1fr; }
+}

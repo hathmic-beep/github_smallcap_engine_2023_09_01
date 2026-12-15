@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Upstox Smallcap Engine — Live NAV, Analytics &amp; Daily Activity</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Upstox Smallcap Ledger — Live NAV, Analytics &amp; Daily Activity</h1>
+        <div id="metaSub" class="sub">Loading ledger from GitHub...</div>
+      </div>
+      <div class="controls">
+        <input id="owner" type="text" value="hathmic-beep" size="12" />
+        <input id="repo" type="text" value="smallcap.multibagger.live-11DEC2026-upstox" size="34" />
+        <button id="refreshBtn" type="button">Refresh Ledger</button>
+        <a class="btn primary" href="ledger.html">Static Ledger</a>
+      </div>
+    </div>
+
+    <div class="live-bar">
+      <div class="live-status">
+        <span id="liveDot" class="dot"></span>
+        <span id="liveStatusText">Live Feed: Offline (showing EOD ledger prices)</span>
+      </div>
+      <div class="controls">
+        <input id="tokenInput" type="password" placeholder="Upstox Access Token (tab session only)" size="30" />
+        <select id="pollInterval">
+          <option value="5000" selected>Every 5s</option>
+          <option value="15000">Every 15s</option>
+          <option value="30000">Every 30s</option>
+          <option value="60000">Every 60s</option>
+        </select>
+        <button id="toggleLiveBtn" type="button">Start Live Feed</button>
+        <button id="clearTokenBtn" type="button" class="secondary">Clear Token</button>
+        <button id="clearIntradayBtn" type="button" class="secondary">Reset Intraday Graph</button>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi">
+        <div class="label">Live / Latest NAV</div>
+        <div id="kpiNav" class="val">—</div>
+        <div id="kpiTotalRet" class="hint">Total Return: —</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Intraday Change</div>
+        <div id="kpiDayDelta" class="val">—</div>
+        <div id="kpiDayDeltaPct" class="hint">vs. Previous EOD Close</div>
+      </div>
+      <div class="kpi">
+        <div class="label">CAGR &amp; Sharpe</div>
+        <div id="kpiCagr" class="val">—</div>
+        <div id="kpiSpan" class="hint">Window: —</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Max Drawdown</div>
+        <div id="kpiMdd" class="val neg">—</div>
+        <div id="kpiMddHint" class="hint">Current DD: —</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Win Rate (Closed)</div>
+        <div id="kpiWinRate" class="val">—</div>
+        <div id="kpiWinCount" class="hint">0 closed trades</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Invested Value</div>
+        <div id="kpiInvested" class="val">—</div>
+        <div id="kpiUtil" class="hint">Utilization: —</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Available Cash</div>
+        <div id="kpiCash" class="val">—</div>
+        <div id="kpiCount" class="hint">Open Holdings: 0</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Unrealized P&amp;L</div>
+        <div id="kpiUnreal" class="val">—</div>
+        <div id="kpiDate" class="hint">Last Date: —</div>
+      </div>
+    </div>
+
+    <div class="charts-grid">
+      <div class="card">
+        <div class="card-header">
+          <h2>Intraday Live NAV Trajectory (₹)</h2>
+          <span id="intradayCount" class="muted" style="font-size:0.8rem;">0 ticks</span>
+        </div>
+        <div class="chart-box">
+          <canvas id="intradayChart"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <h2>Daily NAV Trajectory (₹)</h2>
+        </div>
+        <div class="chart-box">
+          <canvas id="navChart"></canvas>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-header">
+          <h2>Daily Capital Utilization (%)</h2>
+        </div>
+        <div class="chart-box">
+          <canvas id="utilChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 id="todayTitle">Session Activity — Buys, Sells &amp; Stops</h2>
+        <div class="date-picker-wrap">
+          <label for="dateSelect">Inspect Date:</label>
+          <select id="dateSelect"></select>
+        </div>
+      </div>
+      <div id="todayActivity" class="activity-list">Loading...</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Currently Held Stocks (Open Book — Live Mark-to-Market)</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol / Sector</th>
+              <th>Buy Date</th>
+              <th>Shares</th>
+              <th>Buy Price</th>
+              <th>Live / Last Price</th>
+              <th>Day %</th>
+              <th>High Watermark</th>
+              <th>ATR Trail Stop</th>
+              <th>Stop Buffer</th>
+              <th>Weight %</th>
+              <th>Invested Cost</th>
+              <th>Market Value</th>
+              <th>Unrealized P&amp;L</th>
+              <th>Return %</th>
+            </tr>
+          </thead>
+          <tbody id="holdingsBody">
+            <tr><td colspan="14" class="muted">Loading holdings...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Completed Trades (Sells &amp; Exits)</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Buy Date</th>
+              <th>Sell Date</th>
+              <th>Days Held</th>
+              <th>Buy Price</th>
+              <th>Sell Price</th>
+              <th>Net P&amp;L</th>
+              <th>Return %</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody id="closedBody">
+            <tr><td colspan="9" class="muted">Loading closed trades...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Recent Order Audit Log</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Side</th>
+              <th>Symbol</th>
+              <th>Shares</th>
+              <th>Mode / Status</th>
+            </tr>
+          </thead>
+          <tbody id="auditBody">
+            <tr><td colspan="5" class="muted">Loading order audit...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>

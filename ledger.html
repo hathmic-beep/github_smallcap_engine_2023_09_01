@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Upstox Smallcap Engine — Holdings &amp; Daily Activity</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <div>
+        <h1>Upstox Smallcap Ledger — Holdings &amp; Daily Activity</h1>
+        <div id="metaSub" class="sub">Loading ledger from GitHub...</div>
+      </div>
+      <div class="controls">
+        <input id="owner" type="text" value="hathmic-beep" size="12" />
+        <input id="repo" type="text" value="smallcap.multibagger.live-11DEC2026-upstox" size="34" />
+        <button id="refreshBtn" type="button">Refresh Ledger</button>
+        <a class="btn primary" href="index.html">Live Analytics</a>
+      </div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><div class="label">Latest NAV</div><div id="kpiNav" class="val">—</div><div id="kpiTotalRet" class="hint">Total Return: —</div></div>
+      <div class="kpi"><div class="label">CAGR &amp; Sharpe</div><div id="kpiCagr" class="val">—</div><div id="kpiSpan" class="hint">Window: —</div></div>
+      <div class="kpi"><div class="label">Max Drawdown</div><div id="kpiMdd" class="val neg">—</div><div id="kpiMddHint" class="hint">Current DD: —</div></div>
+      <div class="kpi"><div class="label">Invested Value</div><div id="kpiInvested" class="val">—</div><div id="kpiUtil" class="hint">Utilization: —</div></div>
+      <div class="kpi"><div class="label">Available Cash</div><div id="kpiCash" class="val">—</div><div id="kpiCount" class="hint">Open Holdings: 0</div></div>
+      <div class="kpi"><div class="label">Unrealized P&amp;L</div><div id="kpiUnreal" class="val">—</div><div id="kpiDate" class="hint">Last Date: —</div></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 id="todayTitle">Session Activity — Buys, Sells &amp; Stops</h2>
+        <div class="date-picker-wrap">
+          <label for="dateSelect">Inspect Date:</label>
+          <select id="dateSelect"></select>
+        </div>
+      </div>
+      <div id="todayActivity" class="activity-list">Loading...</div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Currently Held Stocks (Open Book)</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol / Sector</th>
+              <th>Buy Date</th>
+              <th>Shares</th>
+              <th>Buy Price</th>
+              <th>Last Price</th>
+              <th>Day %</th>
+              <th>High Watermark</th>
+              <th>ATR Trail Stop</th>
+              <th>Stop Buffer</th>
+              <th>Weight %</th>
+              <th>Invested Cost</th>
+              <th>Market Value</th>
+              <th>Unrealized P&amp;L</th>
+              <th>Return %</th>
+            </tr>
+          </thead>
+          <tbody id="holdingsBody">
+            <tr><td colspan="14" class="muted">Loading holdings...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Completed Trades (Sells &amp; Exits)</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Symbol</th>
+              <th>Buy Date</th>
+              <th>Sell Date</th>
+              <th>Days Held</th>
+              <th>Buy Price</th>
+              <th>Sell Price</th>
+              <th>Net P&amp;L</th>
+              <th>Return %</th>
+              <th>Reason</th>
+            </tr>
+          </thead>
+          <tbody id="closedBody">
+            <tr><td colspan="9" class="muted">Loading closed trades...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2>Recent Order Audit Log</h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Side</th>
+              <th>Symbol</th>
+              <th>Shares</th>
+              <th>Mode / Status</th>
+            </tr>
+          </thead>
+          <tbody id="auditBody">
+            <tr><td colspan="5" class="muted">Loading order audit...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
