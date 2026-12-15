@@ -83,7 +83,8 @@ def main() -> None:
         raise RuntimeError("UPSTOX_ACCESS_TOKEN environment variable is missing.")
 
     if not os.path.exists(LEDGER_FILE):
-        raise FileNotFoundError(f"{LEDGER_FILE} not found in working directory.")
+        print(f"[Intraday] {LEDGER_FILE} not found yet; run EOD engine first.")
+        return
 
     with open(LEDGER_FILE, "r", encoding="utf-8") as f:
         ledger = json.load(f)
