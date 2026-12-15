@@ -2,6 +2,7 @@ import gzip
 import io
 import json
 import os
+import tempfile
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -63,10 +64,29 @@ UPSTOX_ORDER_V3_URL = "https://api-hft.upstox.com/v3/order/place"
 NSE_INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.csv.gz"
 NSE_SMALLCAP250_URL = "https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap250list.csv"
 
+UNIVERSES_DIR = "universes"
 LOCAL_UNIVERSE_CSV = "ind_niftysmallcap250list.csv"
 LEDGER_FILE = "upstox_paper_ledger.json"
 REPORT_DIR = "upstox_reports"
 os.makedirs(REPORT_DIR, exist_ok=True)
+
+
+def atomic_write_text(filepath: str, content: str) -> None:
+    parent = os.path.dirname(os.path.abspath(filepath))
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(dir=parent, prefix=".tmp_", suffix=".part")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp_path, filepath)
+    except Exception:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+        raise
+
+
+def atomic_write_json(filepath: str, payload: dict) -> None:
+    atomic_write_text(filepath, json.dumps(payload, indent=2))
 
 
 def calc_buy_charges(gross_val: float) -> float:
@@ -170,36 +190,94 @@ def _resolve_symbols_from_isin_master(isins: list[str]) -> dict[str, str]:
         return {}
 
 
+def _parse_universe_csv(csv_path: str) -> tuple[list[str], dict[str, str]]:
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    cols_lower = {c.lower().strip(): c for c in df.columns}
+    sym_col = cols_lower.get("symbol") or cols_lower.get("tradingsymbol") or cols_lower.get("trading_symbol")
+    isin_col = cols_lower.get("isin")
+    ind_col = cols_lower.get("industry") or cols_lower.get("sector") or cols_lower.get("rating / industry")
+
+    if not sym_col and not isin_col:
+        return [], {}
+
+    if sym_col:
+        df["_sym"] = df[sym_col].astype(str).str.strip().str.upper()
+    else:
+        isin_list = df[isin_col].dropna().astype(str).str.strip().str.upper().tolist()
+        isin_to_sym = _resolve_symbols_from_isin_master(isin_list)
+        df["_sym"] = df[isin_col].astype(str).str.strip().str.upper().map(isin_to_sym).fillna("")
+
+    df = df[(df["_sym"].str.len() > 0) & (df["_sym"] != "NAN")].drop_duplicates(subset=["_sym"])
+    symbols = df["_sym"].tolist()
+    sector_map: dict[str, str] = {}
+    if ind_col:
+        for _, r in df.iterrows():
+            sec = str(r.get(ind_col, "")).strip()
+            sector_map[r["_sym"]] = sec if sec and sec.lower() != "nan" else "Diversified"
+    else:
+        sector_map = {s: "Diversified" for s in symbols}
+    return symbols, sector_map
+
+
+def load_dated_universes() -> tuple[list[tuple[str, list[str], dict[str, str]]], list[str], dict[str, str]]:
+    """
+    Returns:
+      - snapshots: sorted list of (effective_date_str, symbols, sector_map) from universes/*.csv
+      - all_symbols: union of all constituent symbols across snapshots + default CSV/NSE archive
+      - default_sectors: fallback sector map
+    """
+    snapshots: list[tuple[str, list[str], dict[str, str]]] = []
+    if os.path.isdir(UNIVERSES_DIR):
+        dated_files = []
+        for fname in sorted(os.listdir(UNIVERSES_DIR)):
+            if not fname.lower().endswith(".csv"):
+                continue
+            stem = os.path.splitext(fname)[0]
+            # Extract YYYY-MM or YYYY-MM-DD prefix if present
+            date_part = stem.split("_")[-1]
+            try:
+                parsed_dt = pd.to_datetime(date_part)
+                dated_files.append((parsed_dt.strftime("%Y-%m-%d"), os.path.join(UNIVERSES_DIR, fname)))
+            except Exception:
+                continue
+        for eff_str, fpath in sorted(dated_files, key=lambda x: x[0]):
+            syms, smap = _parse_universe_csv(fpath)
+            if syms:
+                snapshots.append((eff_str, syms, smap))
+                print(f"[Universe Snapshot] Loaded {len(syms)} symbols effective {eff_str} from {fpath}.")
+
+    base_syms, base_sectors = load_smallcap_universe()
+    union_syms = list(dict.fromkeys(base_syms + [s for _, sl, _ in snapshots for s in sl]))
+    merged_sectors = dict(base_sectors)
+    for _, _, smap in snapshots:
+        merged_sectors.update(smap)
+    return snapshots, union_syms, merged_sectors
+
+
+def get_universe_for_date(
+    dt_str: str,
+    snapshots: list[tuple[str, list[str], dict[str, str]]],
+    fallback_syms: list[str],
+    fallback_sectors: dict[str, str],
+) -> tuple[set[str], dict[str, str]]:
+    active_syms = fallback_syms
+    active_sectors = fallback_sectors
+    for eff_date, sl, smap in snapshots:
+        if eff_date <= dt_str:
+            active_syms = sl
+            active_sectors = {**active_sectors, **smap}
+        else:
+            break
+    return set(active_syms), active_sectors
+
+
 def load_smallcap_universe() -> tuple[list[str], dict[str, str]]:
     """Loads Nifty Smallcap 250 symbols (or resolves via ISIN) with safe fallback to NSE archive."""
     if os.path.exists(LOCAL_UNIVERSE_CSV):
-        df = pd.read_csv(LOCAL_UNIVERSE_CSV, encoding="utf-8-sig")
-        cols_lower = {c.lower().strip(): c for c in df.columns}
-        sym_col = cols_lower.get("symbol") or cols_lower.get("tradingsymbol") or cols_lower.get("trading_symbol")
-        isin_col = cols_lower.get("isin")
-        ind_col = cols_lower.get("industry") or cols_lower.get("sector") or cols_lower.get("rating / industry")
-
-        if sym_col or isin_col:
-            if sym_col:
-                df["_sym"] = df[sym_col].astype(str).str.strip().str.upper()
-            else:
-                isin_list = df[isin_col].dropna().astype(str).str.strip().str.upper().tolist()
-                isin_to_sym = _resolve_symbols_from_isin_master(isin_list)
-                df["_sym"] = df[isin_col].astype(str).str.strip().str.upper().map(isin_to_sym).fillna("")
-
-            df = df[(df["_sym"].str.len() > 0) & (df["_sym"] != "NAN")].drop_duplicates(subset=["_sym"])
-            symbols = df["_sym"].tolist()
-            if symbols:
-                sector_map: dict[str, str] = {}
-                if ind_col:
-                    for _, r in df.iterrows():
-                        sec = str(r.get(ind_col, "")).strip()
-                        sector_map[r["_sym"]] = sec if sec and sec.lower() != "nan" else "Diversified"
-                else:
-                    sector_map = {s: "Diversified" for s in symbols}
-                print(f"[Universe] Loaded {len(symbols)} symbols from {LOCAL_UNIVERSE_CSV}.")
-                return symbols, sector_map
-
+        symbols, sector_map = _parse_universe_csv(LOCAL_UNIVERSE_CSV)
+        if symbols:
+            print(f"[Universe] Loaded {len(symbols)} symbols from {LOCAL_UNIVERSE_CSV}.")
+            return symbols, sector_map
         print(f"[Universe] Could not resolve symbols from {LOCAL_UNIVERSE_CSV}; falling back to NSE archive.")
 
     symbols, sector_map = _fetch_nse_archive_universe()
@@ -452,6 +530,7 @@ def load_ledger() -> dict:
             "closed_trades": [],
             "nav_history": [],
             "order_audit": [],
+            "rebalance_log": [],
             "cooldown_until": {},
             "cumulative_turnover": 0.0,
             "cumulative_charges": 0.0,
@@ -462,14 +541,14 @@ def load_ledger() -> dict:
     with open(LEDGER_FILE, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     data.setdefault("cooldown_until", {})
+    data.setdefault("rebalance_log", [])
     data.setdefault("cumulative_charges", 0.0)
     data.setdefault("cumulative_liquid_yield", 0.0)
     return data
 
 
 def save_ledger(ledger: dict) -> None:
-    with open(LEDGER_FILE, "w", encoding="utf-8") as fh:
-        json.dump(ledger, fh, indent=2)
+    atomic_write_json(LEDGER_FILE, ledger)
 
 
 def run_upstox_paper_step(
@@ -477,7 +556,11 @@ def run_upstox_paper_step(
     enriched: dict[str, pd.DataFrame],
     token_map: dict[str, str],
     sector_map: dict[str, str],
+    snapshots: list[tuple[str, list[str], dict[str, str]]] | None = None,
 ) -> dict:
+    snapshots = snapshots or []
+    fallback_syms = list(enriched.keys())
+
     all_days = sorted(list(set().union(*(df.index for df in enriched.values()))))
     if not all_days:
         raise ValueError("No trading days found in Upstox candle data.")
@@ -508,6 +591,7 @@ def run_upstox_paper_step(
     closed = list(ledger["closed_trades"])
     nav_hist = list(ledger["nav_history"])
     order_audit = list(ledger.get("order_audit", []))
+    rebalance_log = list(ledger.get("rebalance_log", []))
     cooldown_until = dict(ledger.get("cooldown_until", {}))
     turnover = float(ledger.get("cumulative_turnover", 0.0))
     total_charges = float(ledger.get("cumulative_charges", 0.0))
@@ -523,6 +607,10 @@ def run_upstox_paper_step(
         is_rebalance_day = dt in month_ends
         is_midmonth_day = (dt in mid_month_days) and not is_rebalance_day
 
+        active_universe_set, day_sectors = get_universe_for_date(
+            dt_str, snapshots, fallback_syms, sector_map
+        )
+
         if prev_dt is not None and LIQUID_CASH_ANNUAL_YIELD > 0 and cash > 0:
             cal_days = max(1, (dt - prev_dt).days)
             daily_yield = cash * LIQUID_CASH_ANNUAL_YIELD * (cal_days / 365.25)
@@ -532,7 +620,9 @@ def run_upstox_paper_step(
 
         above_200 = 0
         eligible_200 = 0
-        for df in enriched.values():
+        for sym, df in enriched.items():
+            if sym not in active_universe_set:
+                continue
             if dt in df.index:
                 row = df.loc[dt]
                 if pd.notna(row["dma_200"]):
@@ -541,6 +631,17 @@ def run_upstox_paper_step(
                         above_200 += 1
         breadth = (above_200 / eligible_200) if eligible_200 > 0 else 0.0
 
+        # Flag stale/delisted positions missing candles or token mapping
+        for sym, pos in book.items():
+            df = enriched.get(sym)
+            has_bar = df is not None and dt in df.index
+            has_token = bool(token_map.get(sym) or pos.get("instrument_key"))
+            if not has_bar or not has_token:
+                pos.setdefault("stale_since", dt_str)
+            elif "stale_since" in pos:
+                pos.pop("stale_since", None)
+
+        # 1. Daily ATR-based Trailing Stop Exits
         exits_today = []
         for sym, pos in list(book.items()):
             df = enriched.get(sym)
@@ -598,7 +699,7 @@ def run_upstox_paper_step(
             cooldown_until[sym] = (dt + timedelta(days=COOLDOWN_DAYS)).strftime("%Y-%m-%d")
             closed.append({
                 "Ticker": sym,
-                "Sector": pos.get("sector", sector_map.get(sym, "Diversified")),
+                "Sector": pos.get("sector", day_sectors.get(sym, "Diversified")),
                 "BuyDate": pos["buy_date"],
                 "SellDate": dt_str,
                 "DaysHeld": (dt - pd.to_datetime(pos["buy_date"])).days,
@@ -614,12 +715,15 @@ def run_upstox_paper_step(
                 f"🔴 <b>SELL {sym}</b> ({dt_str}) @ ₹{exit_px:,.2f} | Net P&L: ₹{net_pnl:,.0f} ({(mult-1)*100:+.1f}%) | {reason}"
             )
 
+        # 2. Month-end Rebalance OR Mid-month Replacement Check
         if is_rebalance_day or is_midmonth_day:
             years_since_2023 = max(0, dt.year - 2023)
             adtv_cutoff = 30_000_000 * (1.18 ** years_since_2023)
 
             scored = []
             for sym, df in enriched.items():
+                if sym not in active_universe_set:
+                    continue
                 if dt not in df.index:
                     continue
                 row = df.loc[dt]
@@ -633,7 +737,7 @@ def run_upstox_paper_step(
                 ):
                     scored.append({
                         "sym": sym,
-                        "sector": sector_map.get(sym, "Diversified"),
+                        "sector": day_sectors.get(sym, "Diversified"),
                         "px": float(row["Close"]),
                         "dma_100": float(row["dma_100"]),
                         "dma_200": float(row["dma_200"]),
@@ -644,6 +748,10 @@ def run_upstox_paper_step(
                         "vol_20d": float(row["vol_20d"]) if pd.notna(row["vol_20d"]) else 0.35,
                         "adtv_20d": float(row["adtv_20d"]),
                     })
+
+            rebalance_sells = []
+            rebalance_buys = []
+            exposure_scale = 0.0
 
             if len(scored) >= 30:
                 sdf = pd.DataFrame(scored)
@@ -695,7 +803,7 @@ def run_upstox_paper_step(
                             mult = net_val / pos["total_cost"]
                             closed.append({
                                 "Ticker": sym,
-                                "Sector": pos.get("sector", sector_map.get(sym, "Diversified")),
+                                "Sector": pos.get("sector", day_sectors.get(sym, "Diversified")),
                                 "BuyDate": pos["buy_date"],
                                 "SellDate": dt_str,
                                 "DaysHeld": (dt - pd.to_datetime(pos["buy_date"])).days,
@@ -707,6 +815,7 @@ def run_upstox_paper_step(
                                 "Multiple": round(mult, 2),
                                 "Reason": "Rank <65% + <100DMA",
                             })
+                            rebalance_sells.append(sym)
                             alerts_to_send.append(
                                 f"🟠 <b>REBALANCE SELL {sym}</b> ({dt_str}) @ ₹{px:,.2f} | Net P&L: ₹{net_pnl:,.0f} ({(mult-1)*100:+.1f}%)"
                             )
@@ -725,7 +834,7 @@ def run_upstox_paper_step(
                 if slots_free > 0 and exposure_scale > 0.0:
                     sector_counts: dict[str, int] = {}
                     for s_held, p_held in book.items():
-                        sec = p_held.get("sector", sector_map.get(s_held, "Diversified"))
+                        sec = p_held.get("sector", day_sectors.get(s_held, "Diversified"))
                         sector_counts[sec] = sector_counts.get(sec, 0) + 1
 
                     eligible_entries = sdf[
@@ -819,9 +928,20 @@ def run_upstox_paper_step(
                                 "trail_stop_pct": round(float(row_pick["trail_stop_pct"]), 4),
                                 "total_cost": full_cost,
                             }
+                            rebalance_buys.append(sym)
                             alerts_to_send.append(
                                 f"🟢 <b>BUY {sym}</b> ({dt_str}) | {qty} sh @ ₹{px:,.2f} (₹{full_cost:,.0f})"
                             )
+
+            rebalance_log.append({
+                "Date": dt_str,
+                "Type": "MONTH_END" if is_rebalance_day else "MID_MONTH",
+                "BreadthPct": round(breadth * 100, 2),
+                "ExposureScale": exposure_scale,
+                "EligibleCount": len(scored),
+                "Sells": rebalance_sells,
+                "Buys": rebalance_buys,
+            })
 
         held_val = 0.0
         for sym, pos in book.items():
@@ -845,6 +965,7 @@ def run_upstox_paper_step(
     ledger["closed_trades"] = closed
     ledger["nav_history"] = nav_hist
     ledger["order_audit"] = order_audit[-500:]
+    ledger["rebalance_log"] = rebalance_log[-250:]
     ledger["cooldown_until"] = cooldown_until
     ledger["cumulative_turnover"] = round(turnover, 2)
     ledger["cumulative_charges"] = round(total_charges, 2)
@@ -864,10 +985,84 @@ def export_reports(ledger: dict) -> None:
     if nav_df.empty:
         print("[Report] No NAV rows yet.")
         return
-    nav_df.to_csv(os.path.join(REPORT_DIR, "upstox_nav_history.csv"), index=False)
-    nav_df.to_csv("upstox_nav_history.csv", index=False)
+
+    nav_csv = nav_df.to_csv(index=False)
+    atomic_write_text(os.path.join(REPORT_DIR, "upstox_nav_history.csv"), nav_csv)
+    atomic_write_text("upstox_nav_history.csv", nav_csv)
+
     if not trades_df.empty:
-        trades_df.to_csv(os.path.join(REPORT_DIR, "upstox_closed_trades.csv"), index=False)
+        atomic_write_text(os.path.join(REPORT_DIR, "upstox_closed_trades.csv"), trades_df.to_csv(index=False))
+
+    # Build Stock & Sector P&L Attribution
+    attr_rows = []
+    realized_by_sym: dict[str, float] = {}
+    sector_realized: dict[str, float] = {}
+    sector_unrealized: dict[str, float] = {}
+    sector_mkt_val: dict[str, float] = {}
+
+    for t in ledger.get("closed_trades", []):
+        sym = t.get("Ticker", "")
+        sec = t.get("Sector", "Diversified")
+        pnl = float(t.get("NetPnL", 0.0))
+        realized_by_sym[sym] = realized_by_sym.get(sym, 0.0) + pnl
+        sector_realized[sec] = sector_realized.get(sec, 0.0) + pnl
+
+    open_syms = set()
+    for sym, pos in (ledger.get("open_book") or {}).items():
+        open_syms.add(sym)
+        sec = pos.get("sector", "Diversified")
+        shares = float(pos.get("shares", 0))
+        px = float(pos.get("last_px", pos.get("buy_px", 0)))
+        cost = float(pos.get("total_cost", shares * float(pos.get("buy_px", 0))))
+        mkt = shares * px
+        unr = mkt - cost
+        real_pnl = realized_by_sym.get(sym, 0.0)
+
+        sector_unrealized[sec] = sector_unrealized.get(sec, 0.0) + unr
+        sector_mkt_val[sec] = sector_mkt_val.get(sec, 0.0) + mkt
+
+        attr_rows.append({
+            "Symbol": sym,
+            "Sector": sec,
+            "Status": "OPEN",
+            "RealizedPnL": round(real_pnl, 2),
+            "UnrealizedPnL": round(unr, 2),
+            "TotalPnL": round(real_pnl + unr, 2),
+            "MarketValue": round(mkt, 2),
+        })
+
+    for sym, real_pnl in realized_by_sym.items():
+        if sym not in open_syms:
+            attr_rows.append({
+                "Symbol": sym,
+                "Sector": "Closed",
+                "Status": "CLOSED",
+                "RealizedPnL": round(real_pnl, 2),
+                "UnrealizedPnL": 0.0,
+                "TotalPnL": round(real_pnl, 2),
+                "MarketValue": 0.0,
+            })
+
+    if attr_rows:
+        attr_df = pd.DataFrame(attr_rows).sort_values("TotalPnL", ascending=False)
+        atomic_write_text(os.path.join(REPORT_DIR, "attribution_by_stock.csv"), attr_df.to_csv(index=False))
+
+    all_sectors = sorted(set(sector_realized.keys()) | set(sector_unrealized.keys()) | set(sector_mkt_val.keys()))
+    if all_sectors:
+        sec_rows = []
+        for sec in all_sectors:
+            sr = sector_realized.get(sec, 0.0)
+            su = sector_unrealized.get(sec, 0.0)
+            sec_rows.append({
+                "Sector": sec,
+                "RealizedPnL": round(sr, 2),
+                "UnrealizedPnL": round(su, 2),
+                "TotalPnL": round(sr + su, 2),
+                "OpenMarketValue": round(sector_mkt_val.get(sec, 0.0), 2),
+            })
+        sec_df = pd.DataFrame(sec_rows).sort_values("TotalPnL", ascending=False)
+        atomic_write_text(os.path.join(REPORT_DIR, "attribution_by_sector.csv"), sec_df.to_csv(index=False))
+
     print(
         f"[Report] NAV through {nav_df['Date'].iloc[-1]}: ₹{float(nav_df['NAV'].iloc[-1]):,.2f} | "
         f"Open: {len(ledger['open_book'])} | Closed: {len(ledger['closed_trades'])} | "
@@ -878,11 +1073,11 @@ def export_reports(ledger: dict) -> None:
 if __name__ == "__main__":
     t0 = time.time()
     ledger = load_ledger()
-    symbols, sector_map = load_smallcap_universe()
+    snapshots, symbols, sector_map = load_dated_universes()
     token_map = map_upstox_equity_tokens(symbols)
     bars = fetch_upstox_daily_candles(token_map, UPSTOX_ACCESS_TOKEN, ledger.get("backtest_start_date", BACKTEST_START_DATE))
     enriched = build_features(bars)
-    updated = run_upstox_paper_step(ledger, enriched, token_map, sector_map)
+    updated = run_upstox_paper_step(ledger, enriched, token_map, sector_map, snapshots=snapshots)
     save_ledger(updated)
     export_reports(updated)
     print(f"[Done] Completed in {time.time() - t0:.1f}s.")
