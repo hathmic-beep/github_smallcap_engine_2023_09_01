@@ -61,6 +61,7 @@ TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "").strip()
 UPSTOX_HIST_V3_BASE = "https://api.upstox.com/v3/historical-candle"
 UPSTOX_ORDER_V3_URL = "https://api-hft.upstox.com/v3/order/place"
 NSE_INSTRUMENTS_URL = "https://assets.upstox.com/market-quote/instruments/exchange/NSE.csv.gz"
+NSE_SMALLCAP250_URL = "https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap250list.csv"
 
 LOCAL_UNIVERSE_CSV = "ind_niftysmallcap250list.csv"
 LEDGER_FILE = "upstox_paper_ledger.json"
@@ -101,8 +102,34 @@ def send_telegram_alert(message: str) -> None:
         print(f"[Telegram] Warning: failed to send alert: {exc}")
 
 
+def _fetch_nse_archive_universe() -> tuple[list[str], dict[str, str]]:
+    headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.niftyindices.com/"}
+    resp = requests.get(NSE_SMALLCAP250_URL, headers=headers, timeout=15)
+    resp.raise_for_status()
+    nse_df = pd.read_csv(io.StringIO(resp.text), encoding="utf-8-sig")
+    nse_cols = {c.lower().strip(): c for c in nse_df.columns}
+    sym_col = nse_cols.get("symbol") or nse_cols.get("tradingsymbol") or nse_cols.get("trading_symbol")
+    if not sym_col:
+        raise KeyError(f"Missing Symbol column in NSE archive CSV. Columns: {list(nse_df.columns)}")
+    ind_col = nse_cols.get("industry") or nse_cols.get("sector")
+
+    nse_df["_sym"] = nse_df[sym_col].astype(str).str.strip().str.upper()
+    nse_df = nse_df[(nse_df["_sym"].str.len() > 0) & (nse_df["_sym"] != "NAN")].drop_duplicates(subset=["_sym"])
+    symbols = nse_df["_sym"].tolist()
+
+    sector_map: dict[str, str] = {}
+    if ind_col:
+        for _, r in nse_df.iterrows():
+            sec = str(r.get(ind_col, "")).strip()
+            sector_map[r["_sym"]] = sec if sec and sec.lower() != "nan" else "Diversified"
+    else:
+        sector_map = {s: "Diversified" for s in symbols}
+
+    return symbols, sector_map
+
+
 def _resolve_symbols_from_isin_master(isins: list[str]) -> dict[str, str]:
-    """Maps ISIN codes to NSE trading symbols using Upstox NSE instrument master."""
+    """Maps ISIN codes to NSE cash equity trading symbols via Upstox NSE instrument master."""
     if not isins:
         return {}
     try:
@@ -115,9 +142,28 @@ def _resolve_symbols_from_isin_master(isins: list[str]) -> dict[str, str]:
         sym_col = cols_lower.get("tradingsymbol") or cols_lower.get("trading_symbol") or cols_lower.get("symbol")
         if not isin_col or not sym_col:
             return {}
-        clean = idf[[isin_col, sym_col]].dropna().copy()
+
+        seg_col = cols_lower.get("segment")
+        itype_col = cols_lower.get("instrument_type")
+        sub = idf.copy()
+        if seg_col:
+            eq_mask = sub[seg_col].astype(str).str.upper().isin(["NSE_EQ", "NSE"])
+            if eq_mask.any():
+                sub = sub[eq_mask]
+        if itype_col:
+            t_mask = sub[itype_col].astype(str).str.upper().isin(["EQ", "EQUITY"])
+            if t_mask.any():
+                sub = sub[t_mask]
+
+        clean = sub[[isin_col, sym_col]].dropna().copy()
         clean[isin_col] = clean[isin_col].astype(str).str.strip().str.upper()
         clean[sym_col] = clean[sym_col].astype(str).str.strip().str.upper()
+        clean = clean[
+            (clean[isin_col] != "")
+            & (clean[isin_col] != "NAN")
+            & (clean[sym_col] != "")
+            & (clean[sym_col] != "NAN")
+        ]
         return clean.drop_duplicates(subset=[isin_col]).set_index(isin_col)[sym_col].to_dict()
     except Exception as exc:
         print(f"[Universe] Warning resolving ISINs: {exc}")
@@ -125,53 +171,41 @@ def _resolve_symbols_from_isin_master(isins: list[str]) -> dict[str, str]:
 
 
 def load_smallcap_universe() -> tuple[list[str], dict[str, str]]:
-    """Loads Nifty Smallcap 250 symbols (or resolves via ISIN) and sector map."""
-    df = None
-    source_name = LOCAL_UNIVERSE_CSV
+    """Loads Nifty Smallcap 250 symbols (or resolves via ISIN) with safe fallback to NSE archive."""
     if os.path.exists(LOCAL_UNIVERSE_CSV):
         df = pd.read_csv(LOCAL_UNIVERSE_CSV, encoding="utf-8-sig")
-        cols_check = {c.lower().strip() for c in df.columns}
-        if "symbol" not in cols_check and "isin" not in cols_check:
-            print(f"[Universe] {LOCAL_UNIVERSE_CSV} lacks Symbol/ISIN columns ({list(df.columns)}); fetching NSE archive.")
-            df = None
+        cols_lower = {c.lower().strip(): c for c in df.columns}
+        sym_col = cols_lower.get("symbol") or cols_lower.get("tradingsymbol") or cols_lower.get("trading_symbol")
+        isin_col = cols_lower.get("isin")
+        ind_col = cols_lower.get("industry") or cols_lower.get("sector") or cols_lower.get("rating / industry")
 
-    if df is None:
-        url = "https://nsearchives.nseindia.com/content/indices/ind_niftysmallcap250list.csv"
-        headers = {"User-Agent": "Mozilla/5.0", "Referer": "https://www.niftyindices.com/"}
-        resp = requests.get(url, headers=headers, timeout=15)
-        resp.raise_for_status()
-        df = pd.read_csv(io.StringIO(resp.text), encoding="utf-8-sig")
-        source_name = "NSE archive"
+        if sym_col or isin_col:
+            if sym_col:
+                df["_sym"] = df[sym_col].astype(str).str.strip().str.upper()
+            else:
+                isin_list = df[isin_col].dropna().astype(str).str.strip().str.upper().tolist()
+                isin_to_sym = _resolve_symbols_from_isin_master(isin_list)
+                df["_sym"] = df[isin_col].astype(str).str.strip().str.upper().map(isin_to_sym).fillna("")
 
-    cols_lower = {c.lower().strip(): c for c in df.columns}
-    sym_col = cols_lower.get("symbol") or cols_lower.get("tradingsymbol") or cols_lower.get("trading_symbol")
-    isin_col = cols_lower.get("isin")
-    ind_col = cols_lower.get("industry") or cols_lower.get("sector") or cols_lower.get("rating / industry")
+            df = df[(df["_sym"].str.len() > 0) & (df["_sym"] != "NAN")].drop_duplicates(subset=["_sym"])
+            symbols = df["_sym"].tolist()
+            if symbols:
+                sector_map: dict[str, str] = {}
+                if ind_col:
+                    for _, r in df.iterrows():
+                        sec = str(r.get(ind_col, "")).strip()
+                        sector_map[r["_sym"]] = sec if sec and sec.lower() != "nan" else "Diversified"
+                else:
+                    sector_map = {s: "Diversified" for s in symbols}
+                print(f"[Universe] Loaded {len(symbols)} symbols from {LOCAL_UNIVERSE_CSV}.")
+                return symbols, sector_map
 
-    if not sym_col and not isin_col:
-        raise KeyError(f"Missing Symbol or ISIN column in universe CSV. Columns: {list(df.columns)}")
+        print(f"[Universe] Could not resolve symbols from {LOCAL_UNIVERSE_CSV}; falling back to NSE archive.")
 
-    if sym_col:
-        df["_sym"] = df[sym_col].astype(str).str.strip().str.upper()
-    else:
-        isin_list = df[isin_col].dropna().astype(str).str.strip().str.upper().tolist()
-        isin_to_sym = _resolve_symbols_from_isin_master(isin_list)
-        df["_sym"] = df[isin_col].astype(str).str.strip().str.upper().map(isin_to_sym).fillna("")
-
-    df = df[df["_sym"].str.len() > 0 & (df["_sym"] != "NAN")].drop_duplicates(subset=["_sym"])
-    symbols = df["_sym"].tolist()
+    symbols, sector_map = _fetch_nse_archive_universe()
     if not symbols:
-        raise ValueError(f"No valid trading symbols found in universe source ({source_name}).")
-
-    sector_map: dict[str, str] = {}
-    if ind_col:
-        for _, r in df.iterrows():
-            sec = str(r[ind_col]).strip()
-            sector_map[r["_sym"]] = sec if sec and sec.lower() != "nan" else "Diversified"
-    else:
-        sector_map = {s: "Diversified" for s in symbols}
-
-    print(f"[Universe] Loaded {len(symbols)} symbols from {source_name}.")
+        raise ValueError("No valid trading symbols found in NSE archive.")
+    print(f"[Universe] Loaded {len(symbols)} symbols from NSE archive.")
     return symbols, sector_map
 
 
@@ -373,15 +407,12 @@ def build_features(bars: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         d["dma_100"] = d["Close"].rolling(100).mean()
         d["dma_200"] = d["Close"].rolling(200).mean()
 
-        # 12M - 1M Risk-Adjusted Momentum
         mom_12m_1m = (d["Close"].shift(21) / d["Close"].shift(252)) - 1.0
         vol_60d = d["daily_ret"].rolling(60).std() * np.sqrt(252)
         d["adj_mom"] = mom_12m_1m / vol_60d.replace(0, np.nan)
 
-        # 6M Trend Consistency
         d["trend_score"] = (d["Close"] > d["dma_50"]).astype(float).rolling(126).mean()
 
-        # Volume Flow & 52W High Proximity
         up_vol = np.where(d["Close"] > d["Close"].shift(1), d["Volume"], 0.0)
         dn_vol = np.where(d["Close"] < d["Close"].shift(1), d["Volume"], 0.0)
         vol_ratio = (
@@ -391,7 +422,6 @@ def build_features(bars: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         high_52w = d["High"].rolling(252).max()
         d["flow_score"] = vol_ratio.clip(0, 5) * (d["Close"] / high_52w.replace(0, np.nan))
 
-        # 20-day ATR% for adaptive trailing stops
         prev_close = d["Close"].shift(1)
         tr = pd.concat(
             [
@@ -405,7 +435,6 @@ def build_features(bars: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         atr_pct = (atr_20 / d["Close"].replace(0, np.nan)).fillna(DEFAULT_TRAIL_STOP / ATR_STOP_MULT)
         d["trail_stop_pct"] = (atr_pct * ATR_STOP_MULT).clip(lower=TRAIL_STOP_MIN, upper=TRAIL_STOP_MAX)
 
-        # Liquidity & Circuit Locks
         d["adtv_20d"] = (d["Close"] * d["Volume"]).rolling(20).mean()
         d["circuit_lock"] = (d["High"] == d["Low"]) | (d["Volume"] == 0)
         d["vol_20d"] = d["daily_ret"].rolling(20).std() * np.sqrt(252)
@@ -512,7 +541,6 @@ def run_upstox_paper_step(
                         above_200 += 1
         breadth = (above_200 / eligible_200) if eligible_200 > 0 else 0.0
 
-        # 1. Daily ATR-based Trailing Stop Exits
         exits_today = []
         for sym, pos in list(book.items()):
             df = enriched.get(sym)
@@ -586,7 +614,6 @@ def run_upstox_paper_step(
                 f"🔴 <b>SELL {sym}</b> ({dt_str}) @ ₹{exit_px:,.2f} | Net P&L: ₹{net_pnl:,.0f} ({(mult-1)*100:+.1f}%) | {reason}"
             )
 
-        # 2. Month-end Rebalance OR Mid-month Replacement Check
         if is_rebalance_day or is_midmonth_day:
             years_since_2023 = max(0, dt.year - 2023)
             adtv_cutoff = 30_000_000 * (1.18 ** years_since_2023)
@@ -796,7 +823,6 @@ def run_upstox_paper_step(
                                 f"🟢 <b>BUY {sym}</b> ({dt_str}) | {qty} sh @ ₹{px:,.2f} (₹{full_cost:,.0f})"
                             )
 
-        # 3. Daily NAV snapshot
         held_val = 0.0
         for sym, pos in book.items():
             df = enriched.get(sym)
