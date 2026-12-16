@@ -1,7 +1,7 @@
 {
   "starting_capital": 30000000.0,
   "backtest_start_date": "2023-09-01",
-  "cash_balance": 18163200.16,
+  "cash_balance": 18166183.85,
   "open_book": {
     "NAVINFLUOR": {
       "instrument_key": "NSE_EQ|INE048G01026",
@@ -9,8 +9,8 @@
       "shares": 318,
       "buy_date": "2025-05-30",
       "buy_px": 4261.2,
-      "high_watermark": 11726.0,
-      "last_px": 11726.0,
+      "high_watermark": 11776.0,
+      "last_px": 11776.0,
       "trail_stop_pct": 0.15,
       "total_cost": 1358701.6
     },
@@ -21,7 +21,7 @@
       "buy_date": "2025-09-30",
       "buy_px": 1413.4,
       "high_watermark": 2449.5,
-      "last_px": 2440.0,
+      "last_px": 2414.4,
       "trail_stop_pct": 0.15,
       "total_cost": 2671415.8
     },
@@ -31,8 +31,8 @@
       "shares": 414,
       "buy_date": "2026-04-30",
       "buy_px": 2513.6,
-      "high_watermark": 5404.1,
-      "last_px": 5332.2,
+      "high_watermark": 5413.1,
+      "last_px": 5413.1,
       "trail_stop_pct": 0.1826,
       "total_cost": 1043425.77
     },
@@ -43,7 +43,7 @@
       "buy_date": "2026-04-30",
       "buy_px": 1680.1,
       "high_watermark": 2361.7,
-      "last_px": 2231.0,
+      "last_px": 2222.3,
       "trail_stop_pct": 0.1708,
       "total_cost": 1177544.58
     },
@@ -53,8 +53,8 @@
       "shares": 423,
       "buy_date": "2026-04-30",
       "buy_px": 3360.1,
-      "high_watermark": 3918.4,
-      "last_px": 3918.4,
+      "high_watermark": 3957.0,
+      "last_px": 3957.0,
       "trail_stop_pct": 0.15,
       "total_cost": 1425140.29
     },
@@ -65,7 +65,7 @@
       "buy_date": "2026-04-30",
       "buy_px": 3491.1,
       "high_watermark": 4749.2,
-      "last_px": 4381.4,
+      "last_px": 4737.9,
       "trail_stop_pct": 0.1811,
       "total_cost": 836614.21
     },
@@ -76,7 +76,7 @@
       "buy_date": "2026-04-30",
       "buy_px": 340.6,
       "high_watermark": 554.7,
-      "last_px": 529.65,
+      "last_px": 525.05,
       "trail_stop_pct": 0.15,
       "total_cost": 1424458.77
     },
@@ -87,7 +87,7 @@
       "buy_date": "2026-06-15",
       "buy_px": 748.5,
       "high_watermark": 909.3,
-      "last_px": 841.5,
+      "last_px": 864.9,
       "trail_stop_pct": 0.15,
       "total_cost": 2938249.16
     },
@@ -98,7 +98,7 @@
       "buy_date": "2026-09-30",
       "buy_px": 227.33,
       "high_watermark": 291.9,
-      "last_px": 284.6,
+      "last_px": 291.1,
       "trail_stop_pct": 0.15,
       "total_cost": 1694510.86
     },
@@ -109,7 +109,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 419.95,
       "high_watermark": 470.1,
-      "last_px": 437.75,
+      "last_px": 442.25,
       "trail_stop_pct": 0.151,
       "total_cost": 1062801.08
     },
@@ -119,8 +119,8 @@
       "shares": 502,
       "buy_date": "2026-11-30",
       "buy_px": 1827.6,
-      "high_watermark": 2031.9,
-      "last_px": 2029.5,
+      "high_watermark": 2076.3,
+      "last_px": 2076.3,
       "trail_stop_pct": 0.1761,
       "total_cost": 919919.69
     },
@@ -131,7 +131,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 3468.8,
       "high_watermark": 3506.8,
-      "last_px": 3340.6,
+      "last_px": 3355.4,
       "trail_stop_pct": 0.15,
       "total_cost": 1666018.51
     },
@@ -142,7 +142,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 433.8,
       "high_watermark": 433.8,
-      "last_px": 412.5,
+      "last_px": 406.45,
       "trail_stop_pct": 0.15,
       "total_cost": 1667221.94
     },
@@ -152,8 +152,8 @@
       "shares": 1809,
       "buy_date": "2026-11-30",
       "buy_px": 918.9,
-      "high_watermark": 983.8,
-      "last_px": 980.0,
+      "high_watermark": 999.0,
+      "last_px": 999.0,
       "trail_stop_pct": 0.15,
       "total_cost": 1666755.39
     },
@@ -164,7 +164,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 1610.9,
       "high_watermark": 1667.0,
-      "last_px": 1660.0,
+      "last_px": 1608.8,
       "trail_stop_pct": 0.158,
       "total_cost": 1077356.57
     },
@@ -174,8 +174,8 @@
       "shares": 527,
       "buy_date": "2026-11-30",
       "buy_px": 2217.6,
-      "high_watermark": 2380.4,
-      "last_px": 2380.4,
+      "high_watermark": 2391.3,
+      "last_px": 2391.3,
       "trail_stop_pct": 0.1613,
       "total_cost": 1171814.53
     },
@@ -186,7 +186,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 4085.0,
       "high_watermark": 4350.0,
-      "last_px": 4282.0,
+      "last_px": 4189.7,
       "trail_stop_pct": 0.1513,
       "total_cost": 1667061.11
     },
@@ -197,7 +197,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 12150.0,
       "high_watermark": 13606.0,
-      "last_px": 13225.0,
+      "last_px": 12957.0,
       "trail_stop_pct": 0.15,
       "total_cost": 1656838.72
     },
@@ -208,7 +208,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 25410.0,
       "high_watermark": 27625.0,
-      "last_px": 24980.0,
+      "last_px": 24875.0,
       "trail_stop_pct": 0.15,
       "total_cost": 1656086.71
     },
@@ -219,7 +219,7 @@
       "buy_date": "2026-11-30",
       "buy_px": 1789.0,
       "high_watermark": 1974.7,
-      "last_px": 1913.9,
+      "last_px": 1889.7,
       "trail_stop_pct": 0.15,
       "total_cost": 1666445.46
     }
@@ -8796,6 +8796,14 @@
       "Invested": 38801812.45,
       "Positions": 20,
       "BreadthPct": 45.87
+    },
+    {
+      "Date": "2026-12-15",
+      "NAV": 57106723.45,
+      "Cash": 18166183.85,
+      "Invested": 38940539.6,
+      "Positions": 20,
+      "BreadthPct": 44.63
     }
   ],
   "order_audit": [
@@ -16447,8 +16455,18 @@
   },
   "cumulative_turnover": 558808735.43,
   "cumulative_charges": 1462798.42,
-  "cumulative_liquid_yield": 2447703.25,
+  "cumulative_liquid_yield": 2450686.94,
   "circuit_holds": 1,
-  "last_run_date": "2026-12-14",
-  "rebalance_log": []
+  "last_run_date": "2026-12-15",
+  "rebalance_log": [
+    {
+      "Date": "2026-12-15",
+      "Type": "MONTH_END",
+      "BreadthPct": 44.63,
+      "ExposureScale": 0.5,
+      "EligibleCount": 242,
+      "Sells": [],
+      "Buys": []
+    }
+  ]
 }
