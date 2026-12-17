@@ -9,7 +9,7 @@
       "shares": 318,
       "buy_date": "2025-05-30",
       "buy_px": 4261.2,
-      "high_watermark": 11776.0,
+      "high_watermark": 11936.0,
       "last_px": 11689.0,
       "trail_stop_pct": 0.15,
       "total_cost": 1358701.6
@@ -20,7 +20,7 @@
       "shares": 1885,
       "buy_date": "2025-09-30",
       "buy_px": 1413.4,
-      "high_watermark": 2449.5,
+      "high_watermark": 2497.4,
       "last_px": 2408.0,
       "trail_stop_pct": 0.15,
       "total_cost": 2671415.8
@@ -75,7 +75,7 @@
       "shares": 4171,
       "buy_date": "2026-04-30",
       "buy_px": 340.6,
-      "high_watermark": 554.7,
+      "high_watermark": 557.6,
       "last_px": 527.85,
       "trail_stop_pct": 0.15,
       "total_cost": 1424458.77
@@ -97,7 +97,7 @@
       "shares": 7434,
       "buy_date": "2026-09-30",
       "buy_px": 227.33,
-      "high_watermark": 291.9,
+      "high_watermark": 293.55,
       "last_px": 286.2,
       "trail_stop_pct": 0.15,
       "total_cost": 1694510.86
@@ -119,7 +119,7 @@
       "shares": 502,
       "buy_date": "2026-11-30",
       "buy_px": 1827.6,
-      "high_watermark": 2076.3,
+      "high_watermark": 2160.0,
       "last_px": 2068.8,
       "trail_stop_pct": 0.1761,
       "total_cost": 919919.69
@@ -152,7 +152,7 @@
       "shares": 1809,
       "buy_date": "2026-11-30",
       "buy_px": 918.9,
-      "high_watermark": 999.0,
+      "high_watermark": 1000.0,
       "last_px": 981.0,
       "trail_stop_pct": 0.15,
       "total_cost": 1666755.39
@@ -163,7 +163,7 @@
       "shares": 667,
       "buy_date": "2026-11-30",
       "buy_px": 1610.9,
-      "high_watermark": 1667.0,
+      "high_watermark": 1678.8,
       "last_px": 1595.0,
       "trail_stop_pct": 0.158,
       "total_cost": 1077356.57
@@ -174,7 +174,7 @@
       "shares": 527,
       "buy_date": "2026-11-30",
       "buy_px": 2217.6,
-      "high_watermark": 2391.3,
+      "high_watermark": 2691.1,
       "last_px": 2384.3,
       "trail_stop_pct": 0.1613,
       "total_cost": 1171814.53
@@ -218,7 +218,7 @@
       "shares": 929,
       "buy_date": "2026-11-30",
       "buy_px": 1789.0,
-      "high_watermark": 1974.7,
+      "high_watermark": 1995.5,
       "last_px": 1922.2,
       "trail_stop_pct": 0.15,
       "total_cost": 1666445.46
